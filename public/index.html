@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Игры для друзей</title>
+<style>
+:root{--bg:#1b1a2e;--card:#26254a;--accent:#ffb347;--text:#f3f1ff;--muted:#a9a6d6;--bad:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text)}
+#app{max-width:760px;margin:0 auto;padding:16px}
+h1,h2,h3{margin:.3em 0}
+.card{background:var(--card);border-radius:14px;padding:16px;margin:12px 0}
+button{background:var(--accent);color:#222;border:0;border-radius:10px;padding:10px 16px;font-size:16px;font-weight:600;cursor:pointer}
+button.sec{background:transparent;color:var(--text);border:1px solid var(--muted)}
+button.small{padding:5px 10px;font-size:13px}
+button:disabled{opacity:.4;cursor:default}
+input{width:100%;padding:10px;border-radius:10px;border:1px solid #444;background:#15142a;color:var(--text);font-size:16px;margin:4px 0}
+input:disabled{opacity:.6}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.tag{display:inline-block;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:600}
+.tag.match{background:#2f6bff}.tag.unique{background:#b14cff}
+.players{list-style:none;padding:0;margin:0}
+.players li{padding:6px 0;border-bottom:1px solid #ffffff14;display:flex;justify-content:space-between}
+.word{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;background:#ffffff0d;margin:4px 0;gap:8px}
+.word.crossed .w{text-decoration:line-through;color:var(--muted)}
+.word.off .w{color:var(--bad)}
+.timer{font-size:28px;font-weight:700;color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+table{width:100%;border-collapse:collapse}
+td,th{padding:6px;text-align:left;border-bottom:1px solid #ffffff14}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let playerId = localStorage.getItem('pid');
+if (!playerId || !/^[a-z0-9]{6,40}$/i.test(playerId)) {
+  playerId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  localStorage.setItem('pid', playerId);
+}
+let S = null, lastKey = '', offset = 0;
+let roomCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
+
+const getName = () => localStorage.getItem('name') || '';
+const emit = (ev, data) => socket.emit(ev, data);
+const isHost = () => S.hostId === S.me;
+const meP = () => S.players.find(p => p.id === S.me) || {};
+const pname = id => (S.players.find(p => p.id === id) || {}).name || '?';
+
+// ---------- Главная и вход ----------
+function showHome() {
+  app.innerHTML = `
+  <h1>🎲 Игры для друзей</h1>
+  <div class="card">
+    <label class="muted small">Твоё имя</label>
+    <input id="name" maxlength="20" value="${esc(getName())}" placeholder="Например, Паша">
+  </div>
+  <h2>Выбери игру</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>🍞 Виды хлеба</h3>
+      <p class="muted small">Каждый придумывает темы. Сначала пишешь то, что напишут все, потом то, чего не напишет никто. От 2 игроков, лучше в созвоне.</p>
+      <button onclick="createRoom()">Создать комнату</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Войти по коду</h3>
+    <div class="row"><input id="code" maxlength="4" placeholder="ABCD" style="flex:1;text-transform:uppercase"><button onclick="joinByCode()">Войти</button></div>
+  </div>`;
+}
+
+function showJoin() {
+  app.innerHTML = `
+  <h1>🍞 Виды хлеба</h1>
+  <div class="card">
+    <p>Комната <b>${esc(roomCode)}</b></p>
+    <label class="muted small">Твоё имя</label>
+    <input id="name" maxlength="20" placeholder="Например, Костя">
+    <br><br><button onclick="if(saveName()) join()">Войти</button>
+  </div>`;
+}
+
+function saveName() {
+  const n = $('#name').value.trim();
+  if (!n) { alert('Введи имя'); return null; }
+  localStorage.setItem('name', n);
+  return n;
+}
+function createRoom() {
+  if (!saveName()) return;
+  socket.emit('create', {}, res => goRoom(res.code));
+}
+function joinByCode() {
+  if (!saveName()) return;
+  const c = $('#code').value.trim().toUpperCase();
+  if (c.length !== 4) return alert('Код состоит из 4 букв');
+  goRoom(c);
+}
+function goRoom(c) {
+  roomCode = c;
+  history.pushState(null, '', '?room=' + c);
+  join();
+}
+function join() {
+  socket.emit('join', { code: roomCode, playerId, name: getName() }, res => {
+    if (!res.ok) {
+      alert(res.error);
+      roomCode = '';
+      history.pushState(null, '', '/');
+      showHome();
+    }
+  });
+}
+function copyLink() {
+  const url = location.origin + '/?room=' + S.code;
+  if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => alert('Ссылка скопирована'), () => prompt('Скопируй ссылку', url));
+  else prompt('Скопируй ссылку', url);
+}
+
+// ---------- Общие куски ----------
+function header() {
+  return `<div class="row between"><b>🍞 Виды хлеба</b>
+    <span class="muted">Комната <b>${S.code}</b> <button class="sec small" onclick="copyLink()">🔗 Ссылка</button></span></div>`;
+}
+function playersHtml(fn) {
+  return '<ul class="players">' + S.players.map(p => `<li>
+    <span>${p.id === S.hostId ? '👑 ' : ''}${esc(p.name)}${p.id === S.me ? ' (ты)' : ''}${p.connected ? '' : ' <span class="muted small">офлайн</span>'}</span>
+    <span>${fn ? fn(p) : ''}</span></li>`).join('') + '</ul>';
+}
+function roundHead() {
+  const r = S.round;
+  return `<div class="row between"><span class="muted">Кон ${r.index + 1} из ${r.total}</span>
+    <span class="tag ${r.type}">${r.type === 'match' ? '🤝 Как все' : '🦄 Уникальность'}</span></div>
+    <h2>Тема: ${esc(r.topic)}</h2>`;
+}
+function cardScore(c) {
+  let good = 0, pts = 0;
+  c.words.forEach((w, i) => {
+    if (!w.trim()) return;
+    if (c.off[i]) { pts--; return; }
+    if (!c.crossed[i]) { good++; pts++; }
+  });
+  if (good === 5) pts++;
+  return pts;
+}
+function cardHtml(pid, canCross, canOff) {
+  const c = S.cards[pid];
+  if (!c) return '<p class="muted">Нет ответов</p>';
+  return c.words.map((w, i) => {
+    if (!w.trim()) return `<div class="word"><span class="w muted">— пусто —</span></div>`;
+    return `<div class="word ${c.crossed[i] ? 'crossed' : ''} ${c.off[i] ? 'off' : ''}">
+      <span class="w">${esc(w)}${c.off[i] ? ' 🚫 не по теме' : ''}</span>
+      <span class="row">
+        ${canCross ? `<button class="sec small" onclick="toggleCross('${pid}',${i})">${c.crossed[i] ? '↩ Вернуть' : '✖ Вычеркнуть'}</button>` : ''}
+        ${canOff ? `<button class="sec small" onclick="toggleOff('${pid}',${i})">${c.off[i] ? 'Снять −1' : '🚫 −1'}</button>` : ''}
+      </span></div>`;
+  }).join('');
+}
+const toggleCross = (pid, i) => emit('cross', { pid, i });
+const toggleOff = (pid, i) => emit('offtopic', { pid, i });
+
+// ---------- Экраны игры ----------
+function vLobby() {
+  return `<div class="card"><h2>Лобби</h2>
+    <p class="muted">Отправь друзьям ссылку на комнату. Нужно минимум 2 игрока.</p>
+    <div id="plist"></div></div>
+  <div class="card"><h3>Настройки</h3>
+  ${isHost() ? `
+    <label class="muted small">Время на ответ (секунд)</label>
+    <input id="time" type="number" min="15" max="600" onchange="sendSettings()">
+    <label class="muted small">Количество конов (чётное; 0 — все, то есть 2 × игроков)</label>
+    <input id="rounds" type="number" min="0" step="2" onchange="sendSettings()">
+    <br><br><button id="startBtn" onclick="emit('start')">Начать игру</button>`
+  : `<div id="setView"></div><p class="muted">Ждём, когда хост начнёт игру…</p>`}
+  </div>`;
+}
+function sendSettings() {
+  emit('settings', { time: +$('#time').value, rounds: +$('#rounds').value });
+}
+
+function vTopics() {
+  return `<div class="card"><h2>Придумай 2 темы</h2>
+    <p class="muted">Например: «Мультики», «Виды хлеба», «Марки машин». Никто не узнает, что темы твои.</p>
+    <div id="topicForm">
+      <input id="t1" maxlength="40" placeholder="Тема 1">
+      <input id="t2" maxlength="40" placeholder="Тема 2">
+      <br><br><button onclick="sendTopics()">Готово</button>
+    </div>
+    <p id="topicDone" class="muted" style="display:none">✅ Темы отправлены. Ждём остальных…</p>
+  </div>
+  <div class="card"><div id="plist"></div>
+    ${isHost() ? `<br><button class="sec" onclick="emit('forceTopics')">Начать без тех, кто не написал</button>` : ''}
+  </div>`;
+}
+function sendTopics() {
+  const a = $('#t1').value.trim(), b = $('#t2').value.trim();
+  if (!a || !b) return alert('Напиши обе темы');
+  emit('topics', { topics: [a, b] });
+}
+
+function vAnswering() {
+  const r = S.round;
+  return `<div class="card">${roundHead()}
+    <div class="timer" id="timer"></div>
+    <p class="muted">${r.type === 'match' ? 'Пиши то, что скорее всего напишут другие.' : 'Пиши то, что никто другой не напишет.'}</p>
+    ${[0,1,2,3,4].map(i => `<input class="ans" maxlength="40" placeholder="${i + 1}." value="${esc(S.myCard ? S.myCard.words[i] : '')}" oninput="sendAnswers()">`).join('')}
+    <br><br><button id="subBtn" onclick="submitAnswers()">Готово</button>
+  </div>
+  <div class="card"><div id="plist"></div></div>`;
+}
+function sendAnswers() {
+  emit('answers', { words: [...document.querySelectorAll('.ans')].map(x => x.value) });
+}
+function submitAnswers() { sendAnswers(); emit('submit'); }
+
+function queueHtml() {
+  const ri = S.order.indexOf(S.readerId);
+  return `<p class="small muted">Очередь: ${S.order.map((id, i) => {
+    const n = esc(pname(id));
+    return i < ri ? '✅ ' + n : i === ri ? `<b>🎤 ${n}</b>` : n;
+  }).join(' · ')}</p>`;
+}
+function vReading() {
+  const r = S.round, rid = S.readerId, mine = rid === S.me;
+  const hint = r.type === 'match' ? 'Вычеркни слова, которых ни у кого нет' : 'Вычеркни слова, которые есть у кого-то ещё';
+  return `<div class="card">${roundHead()}${queueHtml()}
+    <h3>${mine ? '🎤 Твоя очередь! Читай ответы вслух' : '🎤 Читает: ' + esc(pname(rid))}</h3>
+    <p class="muted">${mine ? hint + '. Остальные говорят, есть ли у них такое.' : 'Скажи, если у тебя есть такое же слово.'}</p>
+    ${cardHtml(rid, mine, false)}
+    ${mine || isHost() ? `<br><button onclick="emit('readDone')">${mine ? 'Я закончил' : 'Пропустить игрока'}</button>` : ''}
+  </div>`;
+}
+
+function vReview() {
+  return `<div class="card">${roundHead()}
+    <h3>🃏 Все карточки на столе</h3>
+    <p class="muted">Проверьте друг друга. Слово не по теме можно пометить 🚫, оно даст −1.${isHost() ? ' Как хост, ты можешь исправить вычёркивания.' : ''}</p>
+  </div>
+  ${S.order.map(pid => `<div class="card">
+    <div class="row between"><h3>${esc(pname(pid))}${pid === S.me ? ' (ты)' : ''}</h3>
+    <span class="muted">${cardScore(S.cards[pid])} очк.</span></div>
+    ${cardHtml(pid, isHost() || pid === S.me, true)}</div>`).join('')}
+  ${isHost() ? `<button onclick="emit('score')">Подсчитать очки</button>` : '<p class="muted">Хост подсчитает очки, когда все проверят.</p>'}`;
+}
+
+function vResults() {
+  const last = S.round.index + 1 >= S.round.total;
+  return `<div class="card">${roundHead()}<h3>Итоги кона</h3>
+    <table><tr><th>Игрок</th><th>За кон</th><th>Всего</th></tr>
+    ${S.results.map(x => `<tr><td>${esc(x.name)}</td><td>${x.pts > 0 ? '+' : ''}${x.pts}</td><td><b>${x.total}</b></td></tr>`).join('')}
+    </table></div>
+  ${isHost() ? `<button onclick="emit('next')">${last ? '🏆 Подвести итоги' : 'Следующий кон →'}</button>` : '<p class="muted">Ждём хоста…</p>'}`;
+}
+
+function vFinal() {
+  const ps = [...S.players].sort((a, b) => b.score - a.score);
+  const top = ps.length ? ps[0].score : 0;
+  const win = ps.filter(p => p.score === top).map(p => esc(p.name)).join(', ');
+  return `<div class="card" style="text-align:center"><h1>🏆</h1><h2>Победитель: ${win}</h2><p class="muted">${top} очк.</p></div>
+  <div class="card"><table><tr><th>#</th><th>Игрок</th><th>Очки</th></tr>
+    ${ps.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.name)}</td><td><b>${p.score}</b></td></tr>`).join('')}
+  </table></div>
+  <div class="row">${isHost() ? `<button onclick="emit('restart')">Новая игра</button>` : ''}
+    <button class="sec" onclick="location.href='/'">На главную</button></div>`;
+}
+
+const VIEWS = { lobby: vLobby, topics: vTopics, answering: vAnswering, reading: vReading, review: vReview, results: vResults, final: vFinal };
+const INPUT_PHASES = ['lobby', 'topics', 'answering'];
+
+function render() {
+  const key = S.phase + ':' + (S.round ? S.round.index : '') + ':' + (isHost() ? 'h' : '');
+  if (INPUT_PHASES.includes(S.phase) && key === lastKey) { updateDynamic(); return; }
+  lastKey = key;
+  app.innerHTML = header() + VIEWS[S.phase]();
+  updateDynamic();
+}
+
+function updateDynamic() {
+  const me = meP(), pl = $('#plist');
+  if (S.phase === 'lobby') {
+    if (pl) pl.innerHTML = playersHtml();
+    const sv = $('#setView');
+    if (sv) sv.innerHTML = `⏱ ${S.settings.time} сек на ответ · коны: ${S.settings.rounds || 'все (2 × игроков)'}`;
+    const sb = $('#startBtn');
+    if (sb) sb.disabled = S.players.filter(p => p.connected).length < 2;
+    ['time', 'rounds'].forEach(k => {
+      const el = $('#' + k);
+      if (el && document.activeElement !== el) el.value = S.settings[k];
+    });
+  }
+  if (S.phase === 'topics') {
+    pl.innerHTML = playersHtml(p => p.topicsDone ? '✅' : '✍️');
+    $('#topicForm').style.display = me.topicsDone ? 'none' : '';
+    $('#topicDone').style.display = me.topicsDone ? '' : 'none';
+  }
+  if (S.phase === 'answering') {
+    pl.innerHTML = playersHtml(p => p.answered ? '✅' : '✍️');
+    const done = !!(S.myCard && S.myCard.done);
+    document.querySelectorAll('.ans').forEach(x => (x.disabled = done));
+    const b = $('#subBtn');
+    if (b) { b.disabled = done; b.textContent = done ? '✅ Отправлено' : 'Готово'; }
+  }
+}
+
+setInterval(() => {
+  const t = $('#timer');
+  if (t && S && S.deadline) {
+    const left = Math.max(0, Math.ceil((S.deadline - (Date.now() + offset)) / 1000));
+    t.textContent = '⏱ ' + left;
+  }
+}, 250);
+
+socket.on('state', s => { S = s; offset = s.serverNow - Date.now(); render(); });
+socket.on('toast', m => alert(m));
+socket.on('connect', () => { if (roomCode && getName()) join(); });
+
+if (!roomCode) showHome();
+else if (!getName()) showJoin();
+else app.innerHTML = '<p class="muted">Подключение…</p>';
+</script>
+</body>
+</html>
