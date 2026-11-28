@@ -72,10 +72,15 @@ function showHome() {
       <p class="muted small">Каждый придумывает темы. Сначала пишешь то, что напишут все, потом то, чего не напишет никто. От 2 игроков, лучше в созвоне.</p>
       <button onclick="createRoom()">Создать комнату</button>
     </div>
+    <div class="card">
+      <h3>🎩 Шапка</h3>
+      <p class="muted small">Слова в шляпе и три кона: рисуем, объясняем словами, рисуем одной линией. От 2 игроков.</p>
+      <button onclick="if(saveName()) location.href='/hat.html?new=1'">Создать комнату</button>
+    </div>
   </div>
   <div class="card">
     <h3>Войти по коду</h3>
-    <div class="row"><input id="code" maxlength="4" placeholder="ABCD" style="flex:1;text-transform:uppercase"><button onclick="joinByCode()">Войти</button></div>
+    <div class="row"><input id="code" maxlength="5" placeholder="Код комнаты" style="flex:1;text-transform:uppercase"><button onclick="joinByCode()">Войти</button></div>
   </div>`;
 }
 
@@ -103,7 +108,8 @@ function createRoom() {
 function joinByCode() {
   if (!saveName()) return;
   const c = $('#code').value.trim().toUpperCase();
-  if (c.length !== 4) return alert('Код состоит из 4 букв');
+  if (c.length === 5) { location.href = '/hat.html?room=' + c; return; }
+  if (c.length !== 4) return alert('Проверь код комнаты');
   goRoom(c);
 }
 function goRoom(c) {
