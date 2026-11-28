@@ -231,7 +231,7 @@ io.on('connection', socket => {
     const c = room.cards[data.pid];
     const i = Number(data.i);
     if (!c || !(i >= 0 && i < WORDS)) return;
-    const reading = room.phase === 'reading' && data.pid === pid && room.order[room.readerIndex] === pid;
+    const reading = room.phase === 'reading' && data.pid === pid;
     const review = room.phase === 'review' && (isHost() || data.pid === pid);
     if (!reading && !review) return;
     c.crossed[i] = !c.crossed[i];
