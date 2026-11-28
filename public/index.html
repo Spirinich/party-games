@@ -154,7 +154,7 @@ function cardScore(c) {
   return pts;
 }
 function cardHtml(pid, canCross, canOff) {
-  const c = S.cards[pid];
+  const c = S.cards[pid] || (pid === S.me ? S.myCard : null);
   if (!c) return '<p class="muted">Нет ответов</p>';
   return c.words.map((w, i) => {
     if (!w.trim()) return `<div class="word"><span class="w muted">— пусто —</span></div>`;
@@ -238,7 +238,8 @@ function vReading() {
     <p class="muted">${mine ? hint + '. Остальные говорят, есть ли у них такое.' : 'Скажи, если у тебя есть такое же слово.'}</p>
     ${cardHtml(rid, mine, false)}
     ${mine || isHost() ? `<br><button onclick="emit('readDone')">${mine ? 'Я закончил' : 'Пропустить игрока'}</button>` : ''}
-  </div>`;
+  </div>
+  ${!mine && S.myCard ? `<div class="card"><h3>📝 Твои ответы</h3>${cardHtml(S.me, false, false)}</div>` : ''}`;
 }
 
 function vReview() {
