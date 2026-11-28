@@ -239,7 +239,7 @@ function vReading() {
     ${cardHtml(rid, mine, false)}
     ${mine || isHost() ? `<br><button onclick="emit('readDone')">${mine ? 'Я закончил' : 'Пропустить игрока'}</button>` : ''}
   </div>
-  ${!mine && S.myCard ? `<div class="card"><h3>📝 Твои ответы</h3>${cardHtml(S.me, false, false)}</div>` : ''}`;
+  ${!mine && S.myCard ? `<div class="card"><h3>📝 Твои ответы</h3><p class="muted small">Можешь сразу вычёркивать свои слова по ходу чтения.</p>${cardHtml(S.me, true, false)}</div>` : ''}`;
 }
 
 function vReview() {
